@@ -101,14 +101,12 @@ conda create -n soulxsinger -y python=3.10
 conda activate soulxsinger
 ```
 **3. Install dependencies:**
+
+Install Git first so pip can fetch the pinned FunASR fork from GitHub.
+
 ```
 pip install -r requirements.txt
 ```
-⚠️ If you are in mainland China, use a PyPI mirror:
-```
-pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/ --trusted-host=mirrors.aliyun.com
-```
-
 
 ---
 
@@ -194,7 +192,7 @@ Special thanks to the following open-source projects:
 - [Lead Vocal Separation](https://huggingface.co/becruily/mel-band-roformer-karaoke)
 - [Vocal Dereverberation](https://huggingface.co/anvuew/dereverb_mel_band_roformer)
 - [RMVPE](https://github.com/Dream-High/RMVPE)
-[Paraformer](https://modelscope.cn/models/iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch)
+- [Paraformer](https://huggingface.co/Soul-AILab/SoulX-Singer-Preprocess/tree/main/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch)
 - [Parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
 - [ROSVOT](https://github.com/RickyL-2000/ROSVOT)
 
@@ -215,7 +213,7 @@ Please note:
 - 🚫 Do not use the model to impersonate individuals without authorization or to create deceptive audio.
 - ⚠️ The developers assume no liability for any misuse of this model.
 
-We advocate for the responsible development and use of AI and encourage the community to uphold safety and ethical principles. For ethics or misuse concerns, please contact us.
+We advocate for the responsible development and use of AI and encourage the community to uphold safety and ethical principles.
 
 
 ## 📄 Citation
@@ -233,24 +231,3 @@ If you use SoulX-Singer in your research, please cite:
       url={https://arxiv.org/abs/2602.07803}, 
 }
 ```
-
-
-## 📬 Contact Us
-
-We welcome your feedback, questions, and collaboration:
-
-- **Email**: qianjiale@soulapp.cn | menghao@soulapp.cn | wangxinsheng@soulapp.cn
-
-- **Join discussions**: WeChat or Soul APP groups for technical discussions and updates:
-
-<p align="center">
-  <!-- <em>Due to group limits, if you can't scan the QR code, please add my WeChat for group access  -->
-      <!-- : <strong>Tiamo James</strong></em> -->
-  <br>
-  <span style="display: inline-block; margin-right: 10px;">
-    <img src="assets/soul_wechat01.jpg" width="500" alt="WeChat Group QR Code"/>
-  </span>
-  <!-- <span style="display: inline-block;">
-    <img src="assets/wechat_tiamo.jpg" width="300" alt="WeChat QR Code"/>
-  </span> -->
-</p>

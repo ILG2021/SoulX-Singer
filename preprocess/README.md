@@ -43,6 +43,8 @@ Before running the pipeline, set up the Python environment as follows:
 
 3. **Install dependencies** from the `preprocess` directory:
 
+   Install Git first so pip can fetch the pinned FunASR fork from GitHub.
+
    ```bash
    cd preprocess
    pip install -r requirements.txt
@@ -146,8 +148,10 @@ This project builds upon the following excellent open-source works:
 - [RMVPE](https://github.com/Dream-High/RMVPE)
 
 ### 📝 Lyrics Transcription (ASR)
-- [Paraformer](https://modelscope.cn/models/iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch)
+- [Paraformer](https://huggingface.co/Soul-AILab/SoulX-Singer-Preprocess/tree/main/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch)
 - [Parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
+
+Download the preprocessing models as described in the [main README](../README.md#3-download-pretrained-models). Mandarin and Cantonese transcription load Paraformer from the downloaded local directory.
 
 ### 🎶 Note Transcription
 - [ROSVOT](https://github.com/RickyL-2000/ROSVOT)

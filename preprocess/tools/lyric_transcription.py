@@ -1,4 +1,3 @@
-# https://modelscope.cn/models/iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch/summary
 # https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
 import os
 import re
@@ -108,8 +107,17 @@ class _ASRZhModel:
     """Mandarin/Cantonese ASR wrapper."""
 
     def __init__(self, model_path: str, device: str):
+        model_path = os.path.abspath(model_path)
+        if not os.path.isdir(model_path):
+            raise FileNotFoundError(
+                f"Paraformer model directory not found: {model_path}. "
+                "Download Soul-AILab/SoulX-Singer-Preprocess from Hugging Face first."
+            )
+
         self.model = AutoModel(
             model=model_path,
+            model_path=model_path,  # Tell FunASR to skip hub downloads.
+            hub="hf",
             disable_update=True,
             device=device,
         )
@@ -204,7 +212,7 @@ class LyricTranscriber:
         """Initialize lyric transcriber.
 
         Args:
-            zh_model_path (str): Path to the Chinese model file.
+            zh_model_path (str): Path to the local Paraformer model directory.
             en_model_path (str): Path to the English model file.
             device (str): Device to use for tensor operations.
             verbose (bool): Whether to print verbose logs.
