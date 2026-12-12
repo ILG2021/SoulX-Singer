@@ -1,14 +1,12 @@
 # 🎵 SoulX-Singer-Preprocess
 
-This part offers a comprehensive **singing transcription and editing toolkit** for real-world music audio. It provides the pipeline from vocal extraction to high-level annotation optimized for SVS dataset construction. By integrating state-of-the-art models, it transforms raw audio into structured singing data and supports the **customizable creation and editing of lyric-aligned MIDI scores**.
+This part offers a comprehensive **singing transcription and editing toolkit** for real-world music audio. It provides the pipeline from isolated vocals to high-level annotation optimized for SVS dataset construction. By integrating state-of-the-art models, it transforms raw audio into structured singing data and supports the **customizable creation and editing of lyric-aligned MIDI scores**.
 
 
 ## ✨ Features
 
 The toolkit includes the following core modules:
 
-- 🎤 **Clean Dry Vocal Extraction**  
-  Extracts the lead vocal track from polyphonic music audio and dereverberation.
 
 - 📝 **Lyrics Transcription**  
   Automatically transcribes lyrics from clean vocal.
@@ -43,12 +41,31 @@ Before running the pipeline, set up the Python environment as follows:
 
 3. **Install dependencies** from the `preprocess` directory:
 
-   Install Git first so pip can fetch the pinned FunASR fork from GitHub.
 
    ```bash
    cd preprocess
    pip install -r requirements.txt
    ```
+
+## Qwen lyric transcription
+
+From the repository root, create a separate environment for Qwen ASR.
+The main model uses Transformers 4.41.2 and Qwen uses 4.57.6.
+SVC and LoRA training skip this step.
+
+```powershell
+python -m venv .venv-qwen
+.venv-qwen/Scripts/python.exe -m pip install torch torchaudio qwen-asr==0.0.6
+```
+
+On Linux use `.venv-qwen/bin/python`. For another interpreter set
+`QWEN_ASR_PYTHON` to its absolute path. Install matching CUDA builds of
+torch and torchaudio for GPU use. Mandarin, Cantonese and English share
+[Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) and
+[ForcedAligner](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B).
+The worker looks for `Qwen3-ASR-0.6B` and `Qwen3-ForcedAligner-0.6B`
+under `pretrained_models/SoulX-Singer-Preprocess/` and otherwise loads
+them from Hugging Face. Use isolated vocals for both inputs.
 
 ## 📁 Data Preparation
 
@@ -58,7 +75,7 @@ Before running the pipeline, prepare the following inputs:
   Reference audio that provides timbre and style
 
 - **Target audio**  
-  Original vocal or music audio to be processed and transcribed.
+  Isolated vocal audio to be processed and transcribed.
 
 Configure the corresponding parameters in:
 
@@ -80,10 +97,9 @@ bash example/preprocess.sh
 
 The script will automatically execute the following steps:
 
-1. **Vocal separation and dereverberation**
-2. **F0 extraction and voice activity detection (VAD)**
-3. **Lyrics transcription**
-4. **Note transcription**
+1. **F0 extraction and voice activity detection (VAD)**
+2. **Lyrics transcription**
+3. **Note transcription**
 
 ---
 
@@ -91,7 +107,7 @@ After the pipeline completes, you will obtain **SoulX-Singer–style metadata** 
 
 **Output paths:**
 - The final metadata (**JSON file**) is written **in the same directory as your input audio**, with the **same filename** (e.g. `audio.mp3` → `audio.json`)
-- All **intermediate results** (separated vocal and accompaniment, F0, VAD outputs, etc.) are also saved under the configured **`save_dir`**.
+- All **intermediate results** (isolated vocal, F0, VAD outputs, etc.) are also saved under the configured **`save_dir`**.
 
 ⚠️ **Important Note**
 
@@ -139,19 +155,12 @@ Use `edit_metadata.json` (and the wavs under `edit_cut_wavs`) as the target meta
 
 This project builds upon the following excellent open-source works:
 
-### 🎧 Vocal Separation & Dereverberation
-- [Music Source Separation Training](https://github.com/ZFTurbo/Music-Source-Separation-Training)
-- [Lead Vocal Separation](https://huggingface.co/becruily/mel-band-roformer-karaoke)
-- [Vocal Dereverberation](https://huggingface.co/anvuew/dereverb_mel_band_roformer)
 
 ### 🎼 F0 Extraction
 - [RMVPE](https://github.com/Dream-High/RMVPE)
 
 ### 📝 Lyrics Transcription (ASR)
-- [Paraformer](https://huggingface.co/Soul-AILab/SoulX-Singer-Preprocess/tree/main/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch)
-- [Parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
 
-Download the preprocessing models as described in the [main README](../README.md#3-download-pretrained-models). Mandarin and Cantonese transcription load Paraformer from the downloaded local directory.
 
 ### 🎶 Note Transcription
 - [ROSVOT](https://github.com/RickyL-2000/ROSVOT)

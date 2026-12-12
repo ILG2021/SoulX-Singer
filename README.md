@@ -102,7 +102,6 @@ conda activate soulxsinger
 ```
 **3. Install dependencies:**
 
-Install Git first so pip can fetch the pinned FunASR fork from GitHub.
 
 ```
 pip install -r requirements.txt
@@ -126,7 +125,7 @@ pip install -U huggingface_hub
 hf download Soul-AILab/SoulX-Singer --local-dir pretrained_models/SoulX-Singer
 
 # Download models required for preprocessing
-hf download Soul-AILab/SoulX-Singer-Preprocess --local-dir pretrained_models/SoulX-Singer-Preprocess
+hf download Soul-AILab/SoulX-Singer-Preprocess --include "rmvpe/*" "rosvot/*" --local-dir pretrained_models/SoulX-Singer-Preprocess
 ```
 
 
@@ -137,13 +136,64 @@ hf download Soul-AILab/SoulX-Singer-Preprocess --local-dir pretrained_models/Sou
 bash example/infer.sh
 ```
 
-This script relies on metadata generated from the preprocessing pipeline, including vocal separation and transcription. Users should follow the steps in [preprocess](preprocess/README.md) to prepare the necessary metadata before running the demo with their own data.
+This script relies on metadata generated from the preprocessing pipeline, using isolated vocals and Qwen transcription. Users should follow the steps in [preprocess](preprocess/README.md) to prepare the necessary metadata before running the demo with their own data.
 
 **⚠️ Important Note**
 The metadata produced by the automatic preprocessing pipeline may not perfectly align the singing audio with the corresponding lyrics and musical notes. For best synthesis quality, we strongly recommend manually correcting the alignment using the 🎼 [Midi-Editor](https://huggingface.co/spaces/Soul-AILab/SoulX-Singer-Midi-Editor). 
 
 How to use the Midi-Editor:
 - [Eiditing Metadata with Midi-Editor](preprocess/README.md#L104-L105)
+
+#### Fine-tune SVC on one or more singers
+
+[中文微调指南：多歌手联合训练、自动切片与 LoRA 推理](SVC_FINETUNE_CN.md)
+
+Put isolated vocal WAV files from one singer under `data/singer/`.
+Files over 16 seconds are automatically sliced at pauses of at least
+400 ms below -42 dBFS. Long phrases split near low-energy frames.
+Existing 2–16 second clips pass through directly. Shorter files are skipped.
+Training requires at least two usable clips after slicing. Full-length
+50 Hz F0 sidecars are sliced on the same timeline. Keep a separate song for listening tests.
+The trainer uses matching 50 Hz `clip_f0.npy` files when present and runs
+RMVPE otherwise. Run `--prepare-only` first. It skips short WAVs before
+reading F0 and saves features to `.svc_features.pt` under the data root.
+Training reads this cache directly. Rebuild it after changing the data or base model.
+Use the SVC inference environment with access to `openai/whisper-base`.
+
+For joint training, put each singer in a separate first-level directory,
+for example `data/vocals/A/song.wav` and `data/vocals/B/session/song.wav`.
+Each singer needs at least two usable clips after slicing. Run
+
+```bash
+python -m cli.finetune_svc --data data/vocals --multi-singer --prepare-only
+python -m cli.finetune_svc --data data/vocals --multi-singer
+```
+Training samples singers uniformly and pairs distinct clips within each
+singer. The shared adapter uses prompt audio to select the voice at inference.
+
+```bash
+python -m cli.finetune_svc --data data/singer --prepare-only
+python -m cli.finetune_svc --data data/singer --steps 500 --rank 16 --alpha 32 --lr 1e-4 --accumulate 4
+python webui_svc.py --lora checkpoints/lora.pt
+```
+
+This experimental adaptation uses the short-segment strategy in
+[section 2.2.2](https://arxiv.org/abs/2602.07803) with distinct randomly
+paired clips and SVC audio conditioning. Each update averages four pairs by
+default. The decoder applies its configured CFG dropout. LoRA freezes the
+base weights and trains low-rank updates to Q, K, V and output projections
+in every DiT block. Add `--ffn` to include gate, up and down projections.
+
+Every 100 updates and at completion the latest adapter replaces
+`checkpoints/lora.pt`. Choose a separate `--output` for each training run.
+Pass `--lora checkpoints/lora.pt` to the WebUI or CLI inference command.
+The loader merges it in memory before FP16 conversion. Use the same base
+checkpoint as training (CLI `--model_path`, WebUI uses `model-svc.pt`).
+
+For the earlier partial fine-tuning mode, specify `--layers 2` and omit
+LoRA options. This updates the final two blocks, final norm and output head
+at a default learning rate of 1e-5 and saves full inference weights to
+`checkpoints/finetuned.pt` for use with `--model_path`.
 
 #### Run the SVC inference demo
 
@@ -188,12 +238,7 @@ Special thanks to the following open-source projects:
 
 - [F5-TTS](https://github.com/SWivid/F5-TTS)
 - [Amphion](https://github.com/open-mmlab/Amphion/tree/main)
-- [Music Source Separation Training](https://github.com/ZFTurbo/Music-Source-Separation-Training)
-- [Lead Vocal Separation](https://huggingface.co/becruily/mel-band-roformer-karaoke)
-- [Vocal Dereverberation](https://huggingface.co/anvuew/dereverb_mel_band_roformer)
 - [RMVPE](https://github.com/Dream-High/RMVPE)
-- [Paraformer](https://huggingface.co/Soul-AILab/SoulX-Singer-Preprocess/tree/main/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch)
-- [Parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
 - [ROSVOT](https://github.com/RickyL-2000/ROSVOT)
 
 

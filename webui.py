@@ -55,8 +55,6 @@ EXAMPLES_LIST = [
         "Mandarin",
         "Mandarin",
         "melody-controlled",
-        "no",
-        "yes",
         "yes",
         0,
     ],
@@ -68,8 +66,6 @@ EXAMPLES_LIST = [
         "Mandarin",
         "Cantonese",
         "melody-controlled",
-        "no",
-        "yes",
         "yes",
         0,
     ],
@@ -81,8 +77,6 @@ EXAMPLES_LIST = [
         "Mandarin",
         "English",
         "melody-controlled",
-        "no",
-        "yes",
         "yes",
         0,
     ],
@@ -94,8 +88,6 @@ EXAMPLES_LIST = [
         "Mandarin",
         "Mandarin",
         "score-controlled",
-        "no",
-        "yes",
         "yes",
         0,
     ],
@@ -128,8 +120,6 @@ _I18N_KEY2LANG = dict(
         en="Please provide prompt WAV, prompt metadata, and target metadata. Check the content in Transcriptions & Metadata above.",
         zh="请提供 Prompt WAV、Prompt metadata 与 Target metadata，并检查上方 Transcriptions & Metadata 里的内容。",
     ),
-    prompt_vocal_sep_label=dict(en="Prompt vocal separation", zh="Prompt人声分离"),
-    target_vocal_sep_label=dict(en="Target vocal separation", zh="Target人声分离"),
     option_yes=dict(en="yes", zh="是"),
     option_no=dict(en="no", zh="否"),
     auto_shift_label=dict(en="Auto pitch shift", zh="自动变调"),
@@ -166,11 +156,11 @@ def _i18n(key: str) -> str:
 
 
 def _load_example(choice_value):
-    """Return 11 example values + skip_clear_count.
+    """Return example values + skip_clear_count.
 
     When loading an example, the next two audio.change events should not clear metadata.
     """
-    output_count = 11
+    output_count = len(EXAMPLES_LIST[0])
     if choice_value is None:
         return [gr.update()] * output_count + [0]
 
@@ -196,7 +186,7 @@ def _load_example(choice_value):
 
     row = EXAMPLES_LIST[list_idx]
     return [
-        row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9], row[10],
+        *row,
         2,  # skip_clear_metadata_count: next 2 audio.change events (prompt + target) will not clear metadata
     ]
 
@@ -280,7 +270,6 @@ class AppState:
             device=self.device,
             language="Mandarin",
             save_dir=str(ROOT / "outputs" / "gradio" / "_placeholder" / "transcriptions"),
-            vocal_sep=True,
             max_merge_duration=60000,
         )
         config = load_config("soulxsinger/config/soulxsinger.yaml")
@@ -301,7 +290,6 @@ class AppState:
         self,
         audio_path: Path,
         save_path: Path,
-        vocal_sep: bool,
         lyric_lang: str,
         max_merge_duration: int
     ) -> Tuple[bool, str]:
@@ -309,7 +297,6 @@ class AppState:
             self.preprocess_pipeline.save_dir = str(save_path)
             self.preprocess_pipeline.run(
                 audio_path=str(audio_path),
-                vocal_sep=vocal_sep,
                 max_merge_duration=max_merge_duration,
                 language=lyric_lang or "Mandarin",
             )
@@ -424,7 +411,6 @@ def _transcribe_prompt(
     prompt_audio,
     prompt_metadata,
     prompt_lyric_lang: str,
-    prompt_vocal_sep,
     prompt_max_sec: int = PROMPT_MAX_SEC_DEFAULT,
 ):
     try:
@@ -446,7 +432,6 @@ def _transcribe_prompt(
             prompt_ok, prompt_msg = APP_STATE.run_preprocess(
                 audio_path=transfer_prompt_path,
                 save_path=session_base / "transcriptions" / "prompt",
-                vocal_sep=_yes_no_to_bool(prompt_vocal_sep, default=False),
                 lyric_lang=prompt_lyric_lang or "Mandarin",
                 max_merge_duration=PROMPT_MAX_MERGE_DURATION_MS,
             )
@@ -472,7 +457,6 @@ def _transcribe_target(
     target_audio,
     target_metadata,
     target_lyric_lang: str,
-    target_vocal_sep,
     target_max_sec: int = TARGET_MAX_SEC_DEFAULT,
 ):
     try:
@@ -495,7 +479,6 @@ def _transcribe_target(
             target_ok, target_msg = APP_STATE.run_preprocess(
                 audio_path=transfer_target_path,
                 save_path=session_base / "transcriptions" / "target",
-                vocal_sep=_yes_no_to_bool(target_vocal_sep, default=True),
                 lyric_lang=target_lyric_lang or "Mandarin",
                 max_merge_duration=TARGET_MAX_MERGE_DURATION_MS,
             )
@@ -649,24 +632,10 @@ def render_interface() -> gr.Blocks:
                     interactive=True,
                     scale=1,
                 )
-                prompt_vocal_sep = gr.Dropdown(
-                    label=_i18n("prompt_vocal_sep_label"),
-                    choices=[(_i18n("option_yes"), "yes"), (_i18n("option_no"), "no")],
-                    value="no",
-                    interactive=True,
-                    scale=1,
-                )
                 target_lyric_lang = gr.Dropdown(
                     label=_i18n("target_lyric_lang_label"),
                     choices=_get_lyric_lang_choices(),
                     value="Mandarin",
-                    interactive=True,
-                    scale=1,
-                )
-                target_vocal_sep = gr.Dropdown(
-                    label=_i18n("target_vocal_sep_label"),
-                    choices=[(_i18n("option_yes"), "yes"), (_i18n("option_no"), "no")],
-                    value="yes",
                     interactive=True,
                     scale=1,
                 )
@@ -761,8 +730,6 @@ def render_interface() -> gr.Blocks:
                 prompt_lyric_lang,
                 target_lyric_lang,
                 control_radio,
-                prompt_vocal_sep,
-                target_vocal_sep,
                 auto_shift,
                 pitch_shift,
                 skip_clear_metadata_count,
@@ -780,8 +747,6 @@ def render_interface() -> gr.Blocks:
                 gr.update(label=_i18n("target_audio_label")),
                 gr.update(label=_i18n("prompt_lyric_lang_label"), choices=lyric_choices),
                 gr.update(label=_i18n("target_lyric_lang_label"), choices=lyric_choices),
-                gr.update(label=_i18n("prompt_vocal_sep_label"), choices=yes_no_choices),
-                gr.update(label=_i18n("target_vocal_sep_label"), choices=yes_no_choices),
                 gr.update(label=_i18n("prompt_meta_label")),
                 gr.update(label=_i18n("target_meta_label")),
                 gr.update(label=_i18n("control_type_label"), choices=control_choices),
@@ -810,8 +775,6 @@ def render_interface() -> gr.Blocks:
                 target_audio,
                 prompt_lyric_lang,
                 target_lyric_lang,
-                prompt_vocal_sep,
-                target_vocal_sep,
                 prompt_metadata,
                 target_metadata,
                 control_radio,
@@ -837,7 +800,7 @@ def render_interface() -> gr.Blocks:
         )
         prompt_audio.upload(
             fn=_transcribe_prompt,
-            inputs=[prompt_audio, prompt_metadata, prompt_lyric_lang, prompt_vocal_sep],
+            inputs=[prompt_audio, prompt_metadata, prompt_lyric_lang],
             outputs=[prompt_metadata, prompt_midi],
         )
         prompt_midi.upload(
@@ -852,7 +815,7 @@ def render_interface() -> gr.Blocks:
         )
         target_audio.upload(
             fn=_transcribe_target,
-            inputs=[target_audio, target_metadata, target_lyric_lang, target_vocal_sep],
+            inputs=[target_audio, target_metadata, target_lyric_lang],
             outputs=[target_metadata, target_midi, target_vocal],
         )
         target_midi.upload(

@@ -13,7 +13,6 @@ device=cuda
 audio_path=example/audio/zh_prompt.mp3
 save_dir=example/transcriptions/zh_prompt
 language=Mandarin
-vocal_sep=False
 max_merge_duration=30000
 midi_transcribe=True    # Whether to transcribe vocal midi, set True for singing voice synthesis, False for singing voice conversion
 
@@ -22,7 +21,6 @@ python -m preprocess.pipeline \
     --save_dir $save_dir \
     --language $language \
     --device $device \
-    --vocal_sep $vocal_sep \
     --max_merge_duration $max_merge_duration \
     --midi_transcribe $midi_transcribe
 
@@ -31,7 +29,6 @@ python -m preprocess.pipeline \
 audio_path=example/audio/music.mp3
 save_dir=example/transcriptions/music
 language=Mandarin
-vocal_sep=True
 max_merge_duration=60000
 midi_transcribe=True    # Whether to transcribe vocal midi, set True for singing voice synthesis, False for singing voice conversion
 
@@ -40,6 +37,5 @@ python -m preprocess.pipeline \
     --save_dir $save_dir \
     --language $language \
     --device $device \
-    --vocal_sep $vocal_sep \
     --max_merge_duration $max_merge_duration \
     --midi_transcribe $midi_transcribe

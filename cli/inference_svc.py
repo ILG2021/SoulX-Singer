@@ -18,6 +18,8 @@ def build_model(
     config: DictConfig,
     device: str = "cuda",
     use_fp16: bool = False,
+    lora=None,
+    load_whisper=True,
 ):
     """
     Build the model from the pre-trained model path and model configuration.
@@ -37,7 +39,7 @@ def build_model(
             f"Model checkpoint not found: {model_path}. "
             "Please download the pretrained model and place it at the path, or set --model_path."
         )
-    model = SoulXSingerSVC(config).to(device)
+    model = SoulXSingerSVC(config, load_whisper=load_whisper).to(device)
     print("Model initialized.")
     print("Model parameters:", sum(p.numel() for p in model.parameters()) / 1e6, "M")
     
@@ -48,6 +50,9 @@ def build_model(
             "Expected a checkpoint saved with model.state_dict()."
         )
     model.load_state_dict(checkpoint["state_dict"], strict=True)
+    if lora:
+        from soulxsinger.models.modules.svc_lora import merge_adapter
+        merge_adapter(model, lora)
     
     if use_fp16 and ((isinstance(device, str) and device.startswith("cuda")) or (hasattr(device, "type") and getattr(device, "type", None) == "cuda")):
         model.half()
@@ -100,13 +105,15 @@ def main(args, config):
         config=config,
         device=args.device,
         use_fp16=getattr(args, "use_fp16", False),
+        lora=getattr(args, "lora", None),
     )
     process(args, config, model)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", type=str, default="cuda")
-    parser.add_argument("--model_path", type=str, default='pretrained_models/soulx-singer/model.pt')
+    parser.add_argument("--model_path", type=str, default='pretrained_models/SoulX-Singer/model-svc.pt')
+    parser.add_argument("--lora", help="SVC LoRA checkpoint to merge in memory")
     parser.add_argument("--config", type=str, default='soulxsinger/config/soulxsinger.yaml')
     parser.add_argument("--prompt_wav_path", type=str, default='example/audio/zh_prompt.wav')
     parser.add_argument("--target_wav_path", type=str, default='example/audio/zh_target.wav')

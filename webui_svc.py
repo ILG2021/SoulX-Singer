@@ -17,7 +17,7 @@ from soulxsinger.utils.file_utils import load_config
 from cli.inference_svc import build_model as build_svc_model, process as svc_process
 
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent
 SAMPLE_RATE = 44100
 PROMPT_MAX_SEC_DEFAULT = 30
 TARGET_MAX_SEC_DEFAULT = 600
@@ -43,10 +43,7 @@ _I18N = dict(
 	title=dict(en="## SoulX-Singer SVC", zh="## SoulX-Singer SVC"),
 	prompt_audio_label=dict(en=f"Prompt audio", zh=f"Prompt 音频"),
 	target_audio_label=dict(en=f"Target audio", zh=f"Target 音频"),
-	prompt_vocal_sep_label=dict(en="Prompt vocal separation", zh="Prompt 人声分离"),
-	target_vocal_sep_label=dict(en="Target vocal separation", zh="Target 人声分离"),
 	auto_shift_label=dict(en="Auto pitch shift", zh="自动变调"),
-	auto_mix_acc_label=dict(en="Auto mix accompaniment", zh="自动混合伴奏"),
 	pitch_shift_label=dict(en="Pitch shift (semitones)", zh="指定变调（半音）"),
 	n_step_label=dict(en="n_step", zh="采样步数"),
 	cfg_label=dict(en="cfg scale", zh="cfg系数"),
@@ -66,12 +63,12 @@ _I18N = dict(
     ),
 	tips_title=dict(en="Tips", zh="提示"),
 	tip_p1=dict(
-        en="Input: The Prompt audio is recommended to be a clean and clear singing voice, while the Target audio can be either a pure vocal or a mixture with accompaniment. If the audio contains accompaniment, please check the vocal separation option.",
-        zh="输入：Prompt 音频建议是干净清晰的歌声，Target 音频可以是纯歌声或伴奏，这两者若带伴奏需要勾选分离选项",
+        en="Use isolated singing vocals for both Prompt and Target.",
+        zh="Prompt 和 Target 请上传清晰的人声干声。",
     ),
 	tip_p2=dict(
-        en="Pitch shift: When there is a large pitch range difference between the Prompt and Target audio, you can try enabling auto pitch shift or manually adjusting the pitch shift in semitones. When a non-zero pitch shift is specified, auto pitch shift will not take effect. The accompaniment of auto mix will be pitch-shifted together with the vocal (keeping the same octave).",
-        zh="变调：Prompt 音频的音域和 Target 音频的音域差距较大的时候，可以尝试开启自动变调或手动调整变调半音数，指定非0的变调半音数时，自动变调不生效，自动混音的伴奏会配合歌声进行升降调（保持同一个八度）",
+        en="Pitch shift: When there is a large pitch range difference between the Prompt and Target audio, you can try enabling auto pitch shift or manually adjusting the pitch shift in semitones. When a non-zero pitch shift is specified, auto pitch shift will not take effect.",
+        zh="变调：Prompt 音频的音域和 Target 音频的音域差距较大的时候，可以尝试开启自动变调或手动调整变调半音数，指定非0的变调半音数时，自动变调不生效。",
     ),
 	tip_p3=dict(
         en="Model parameters: Generally, a larger number of sampling steps will yield better generation quality but also longer generation time; a larger cfg scale will increase timbre similarity and melody fidelity, but may cause more distortion, it is recommended to take a value between 1 and 3.",
@@ -133,32 +130,32 @@ def _tips_md() -> str:
 
 
 class AppState:
-	def __init__(self, use_fp16: bool = False) -> None:
+	def __init__(self, use_fp16: bool = False, lora=None) -> None:
 		self.device = _get_device()
 		self.use_fp16 = use_fp16 and ("cuda" in self.device)
 		self.preprocess_pipeline = PreprocessPipeline(
 			device=self.device,
 			language="Mandarin",
 			save_dir=str(ROOT / "outputs" / "gradio" / "_placeholder" / "svc"),
-			vocal_sep=True,
 			max_merge_duration=60000,
 			midi_transcribe=False,
+			model_dir=ROOT / "pretrained_models" / "SoulX-Singer-Preprocess",
 		)
 
-		self.svc_config = load_config("soulxsinger/config/soulxsinger.yaml")
+		self.svc_config = load_config(ROOT / "soulxsinger" / "config" / "soulxsinger.yaml")
 		self.svc_model = build_svc_model(
-			model_path="pretrained_models/SoulX-Singer/model-svc.pt",
+			model_path=str(ROOT / "pretrained_models" / "SoulX-Singer" / "model-svc.pt"),
 			config=self.svc_config,
 			device=self.device,
 			use_fp16=self.use_fp16,
+			lora=lora,
 		)
 
-	def run_preprocess(self, audio_path: Path, save_path: Path, vocal_sep: bool) -> tuple[bool, str, Path | None, Path | None]:
+	def run_preprocess(self, audio_path: Path, save_path: Path) -> tuple[bool, str, Path | None, Path | None]:
 		try:
 			self.preprocess_pipeline.save_dir = str(save_path)
 			self.preprocess_pipeline.run(
 				audio_path=str(audio_path),
-				vocal_sep=vocal_sep,
 				max_merge_duration=60000,
 				language="Mandarin",
 			)
@@ -181,7 +178,6 @@ class AppState:
 		target_f0_path: Path,
 		session_base: Path,
 		auto_shift: bool,
-		auto_mix_acc: bool,
 		pitch_shift: int,
 		n_step: int,
 		cfg: float,
@@ -217,34 +213,6 @@ class AppState:
 			if not generated.exists():
 				return False, f"inference finished but output not found: {generated}", None
 
-			if auto_mix_acc:
-				acc_path = session_base / "transcriptions" / "target" / "acc.wav"
-				if acc_path.exists():
-					vocal_shift = args.pitch_shift
-					mul = -1 if vocal_shift < 0 else 1
-					acc_shift = abs(vocal_shift) % 12
-					acc_shift = mul * acc_shift
-					if acc_shift > 6:
-						acc_shift -= 12
-					if acc_shift < -6:
-						acc_shift += 12
-
-					mix_sr = self.svc_config.audio.sample_rate
-					vocal, _ = librosa.load(str(generated), sr=mix_sr, mono=True)
-					acc, _ = librosa.load(str(acc_path), sr=mix_sr, mono=True)
-					if acc_shift != 0:
-						acc = librosa.effects.pitch_shift(acc, sr=mix_sr, n_steps=acc_shift)
-						print(f"Applied pitch shift of {acc_shift} semitones to accompaniment to match vocal shift of {vocal_shift} semitones.")
-						
-					mix_len = min(len(vocal), len(acc))
-					if mix_len > 0:
-						mixed = vocal[:mix_len] + acc[:mix_len]
-						peak = float(np.max(np.abs(mixed))) if mixed.size > 0 else 1.0
-						if peak > 1.0:
-							mixed = mixed / peak
-						mixed_path = save_dir / "generated_mixed.wav"
-						sf.write(str(mixed_path), mixed, mix_sr)
-						generated = mixed_path
 			gc.collect()
 			if torch.cuda.is_available():
 				torch.cuda.empty_cache()
@@ -253,10 +221,11 @@ class AppState:
 			return False, f"svc inference failed: {e}", None
 
 
-APP_STATE = AppState(use_fp16="--fp16" in sys.argv)
+if __name__ != "__main__":
+	APP_STATE = AppState(use_fp16="--fp16" in sys.argv)
 
 
-def _start_svc(prompt_audio, target_audio, prompt_vocal_sep, target_vocal_sep, auto_shift, auto_mix_acc, pitch_shift, n_step, cfg, seed):
+def _start_svc(prompt_audio, target_audio, auto_shift, pitch_shift, n_step, cfg, seed):
 	try:
 		prompt_audio = _normalize_audio_input(prompt_audio)
 		target_audio = _normalize_audio_input(target_audio)
@@ -274,7 +243,6 @@ def _start_svc(prompt_audio, target_audio, prompt_vocal_sep, target_vocal_sep, a
 		prompt_ok, prompt_msg, prompt_wav, prompt_f0 = APP_STATE.run_preprocess(
 			audio_path=prompt_raw,
 			save_path=session_base / "transcriptions" / "prompt",
-			vocal_sep=bool(prompt_vocal_sep),
 		)
 		if not prompt_ok or prompt_wav is None or prompt_f0 is None:
 			print(prompt_msg, file=sys.stderr, flush=True)
@@ -283,7 +251,6 @@ def _start_svc(prompt_audio, target_audio, prompt_vocal_sep, target_vocal_sep, a
 		target_ok, target_msg, target_wav, target_f0 = APP_STATE.run_preprocess(
 			audio_path=target_raw,
 			save_path=session_base / "transcriptions" / "target",
-			vocal_sep=bool(target_vocal_sep),
 		)
 		if not target_ok or target_wav is None or target_f0 is None:
 			print(target_msg, file=sys.stderr, flush=True)
@@ -296,7 +263,6 @@ def _start_svc(prompt_audio, target_audio, prompt_vocal_sep, target_vocal_sep, a
 			target_f0_path=target_f0,
 			session_base=session_base,
 			auto_shift=bool(auto_shift),
-			auto_mix_acc=bool(auto_mix_acc),
 			pitch_shift=int(pitch_shift),
 			n_step=int(n_step),
 			cfg=float(cfg),
@@ -362,10 +328,7 @@ def render_interface() -> gr.Blocks:
 			)
 
 		with gr.Row(equal_height=True):
-			prompt_vocal_sep = gr.Checkbox(label=_i18n("prompt_vocal_sep_label"), value=False, scale=1)
-			target_vocal_sep = gr.Checkbox(label=_i18n("target_vocal_sep_label"), value=True, scale=1)
 			auto_shift = gr.Checkbox(label=_i18n("auto_shift_label"), value=True, scale=1)
-			auto_mix_acc = gr.Checkbox(label=_i18n("auto_mix_acc_label"), value=True, scale=1)
 
 		with gr.Row(equal_height=True):
 			pitch_shift = gr.Slider(label=_i18n("pitch_shift_label"), value=0, minimum=-36, maximum=36, step=1, scale=1)
@@ -392,10 +355,7 @@ def render_interface() -> gr.Blocks:
 			inputs=[
 				prompt_audio,
 				target_audio,
-				prompt_vocal_sep,
-				target_vocal_sep,
 				auto_shift,
-				auto_mix_acc,
 				pitch_shift,
 				n_step,
 				cfg,
@@ -409,14 +369,10 @@ def render_interface() -> gr.Blocks:
 			_GLOBAL_LANG = ["zh", "en"][lang]
 			return [
 				gr.update(label=_i18n("display_lang_label")),
-				gr.update(value=_i18n("title")),
 				gr.update(value=_usage_md()),
 				gr.update(label=_i18n("prompt_audio_label")),
 				gr.update(label=_i18n("target_audio_label")),
-				gr.update(label=_i18n("prompt_vocal_sep_label")),
-				gr.update(label=_i18n("target_vocal_sep_label")),
 				gr.update(label=_i18n("auto_shift_label")),
-				gr.update(label=_i18n("auto_mix_acc_label")),
 				gr.update(label=_i18n("pitch_shift_label")),
 				gr.update(label=_i18n("n_step_label")),
 				gr.update(label=_i18n("cfg_label")),
@@ -434,10 +390,7 @@ def render_interface() -> gr.Blocks:
 				usage_md,
 				prompt_audio,
 				target_audio,
-				prompt_vocal_sep,
-				target_vocal_sep,
 				auto_shift,
-				auto_mix_acc,
 				pitch_shift,
 				n_step,
 				cfg,
@@ -458,7 +411,9 @@ if __name__ == "__main__":
 	parser.add_argument("--port", type=int, default=7861, help="Gradio server port")
 	parser.add_argument("--share", action="store_true", help="Create public link")
 	parser.add_argument("--fp16", action="store_true", help="Use FP16 for SVC model and inference")
+	parser.add_argument("--lora", help="SVC LoRA checkpoint to merge in memory")
 	args = parser.parse_args()
+	APP_STATE = AppState(use_fp16=args.fp16, lora=args.lora)
 
 	page = render_interface()
 	page.queue()

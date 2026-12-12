@@ -20,13 +20,13 @@ class SoulXSingerSVC(nn.Module):
     """
     SoulXSinger SVC model.
     """
-    def __init__(self, config: Dict):
+    def __init__(self, config: Dict, load_whisper=True):
         super(SoulXSingerSVC, self).__init__()
         self.audio_cfg = config.audio
         enc_cfg = config.model.encoder
         cfm_cfg = config.model.flow_matching
         
-        self.whisper_encoder = WhisperEncoder()
+        self.whisper_encoder = WhisperEncoder() if load_whisper else None
         self.f0_encoder = nn.Embedding(enc_cfg["f0_bin"], enc_cfg["f0_dim"])
         self.cfm_decoder = CFMDecoder(cfm_cfg)
 
@@ -296,6 +296,16 @@ class SoulXSingerSVC(nn.Module):
             generated_audio[:, segment_start:segment_end] = segment_generated_audio
     
         return generated_audio, pitch_shift
+
+    def forward(self, mel, features, prompt_frames):
+        """Flow matching on an unpadded reference/target pair."""
+        valid = mel.new_ones(mel.shape[:2])
+        prompt = torch.zeros_like(valid)
+        prompt[:, :prompt_frames] = 1
+        noise, clean, prediction, mask, _ = self.cfm_decoder(mel, valid, features, prompt)
+        velocity = clean - (1 - self.cfm_decoder.model.sigma) * noise
+        error = (prediction.float() - velocity.float()).square().mean(dim=-1, keepdim=True)
+        return (error * mask).sum() / mask.sum()
 
     def infer_segment(self, pt_mel, pt_wav, gt_wav, pt_f0, gt_f0, pitch_shift=0, n_steps=32, cfg=3):
         len_prompt_mel = pt_mel.shape[1]

@@ -1,5 +1,6 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
+/.venv-qwen/
 
 dev/
 results/
@@ -34,6 +35,7 @@ dev/
 # Data
 data/
 outputs/
+/checkpoints/
 deploy/
 .gradio/
 

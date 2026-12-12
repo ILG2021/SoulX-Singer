@@ -1,19 +1,23 @@
-# https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+import json
 import os
-import re
-import time
-from typing import Any, Dict, List, Tuple
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 
 import librosa
 import numpy as np
-from funasr import AutoModel
 
 
 def _build_words_with_gaps(raw_words, raw_timestamps, wav_fn: str):
     words, word_durs = [], []
+    wav_len = librosa.get_duration(path=wav_fn)
     prev = 0.0
     for w, t in zip(raw_words, raw_timestamps):
-        s, e = float(t[0]), float(t[1])
+        s = max(prev, float(t[0]))
+        e = min(wav_len, float(t[1]))
+        if e <= s:
+            continue
         if s > prev:
             words.append("<SP>")
             word_durs.append(s - prev)
@@ -21,7 +25,6 @@ def _build_words_with_gaps(raw_words, raw_timestamps, wav_fn: str):
         word_durs.append(e - s)
         prev = e
 
-    wav_len = librosa.get_duration(filename=wav_fn)
     if wav_len > prev:
         if len(words) == 0:
             words.append("<SP>")
@@ -64,7 +67,7 @@ def _word_dur_post_process(words, word_durs, f0):
         word = words[i]
         if word == "<SP>":
             start_frame = boundaries[i]
-            end_frame = boundaries[i + 1]
+            end_frame = min(boundaries[i + 1], len(f0))
 
             num_frames = end_frame - start_frame
             frame_idx = start_frame
@@ -103,189 +106,50 @@ def _word_dur_post_process(words, word_durs, f0):
     return new_words, new_word_durs
 
 
-class _ASRZhModel:
-    """Mandarin/Cantonese ASR wrapper."""
-
-    def __init__(self, model_path: str, device: str):
-        model_path = os.path.abspath(model_path)
-        if not os.path.isdir(model_path):
-            raise FileNotFoundError(
-                f"Paraformer model directory not found: {model_path}. "
-                "Download Soul-AILab/SoulX-Singer-Preprocess from Hugging Face first."
-            )
-
-        self.model = AutoModel(
-            model=model_path,
-            model_path=model_path,  # Tell FunASR to skip hub downloads.
-            hub="hf",
-            disable_update=True,
-            device=device,
-        )
-
-    def process(self, wav_fn):
-        out = self.model.generate(wav_fn, output_timestamp=True)[0]
-        raw_words = out["text"].replace("@", "").split(" ")
-        raw_timestamps = [[t[0] / 1000, t[1] / 1000] for t in out["timestamp"]]
-        words, word_durs = _build_words_with_gaps(raw_words, raw_timestamps, wav_fn)
-
-        f0_path = os.path.splitext(wav_fn)[0] + "_f0.npy"
-        if os.path.exists(f0_path):
-            words, word_durs = _word_dur_post_process(
-                words, word_durs, np.load(f0_path)
-            )
-
-        return words, word_durs
-
-
-class _ASREnModel:
-    """English ASR wrapper for NeMo Parakeet-TDT."""
-
-    def __init__(self, model_path: str, device: str):
-        try:
-            import nemo.collections.asr as nemo_asr  # type: ignore
-        except Exception as e:  # pragma: no cover
-            raise ImportError(
-                "NeMo (nemo_toolkit) is required for ASR English but is not available in this Python env. "
-                "Install it in the active environment, then retry."
-            ) from e
-
-        self.model = nemo_asr.models.ASRModel.restore_from(
-            restore_path=model_path,
-            map_location=device,
-        )
-        self.model.eval()
-
-    @staticmethod
-    def _clean_word(word: str) -> str:
-        return re.sub(r"[\?\.,:]", "", word).strip()
-
-    @staticmethod
-    def _extract_word_segments(output: Any) -> List[Dict[str, Any]]:
-        ts = getattr(output, "timestamp", None)
-        if not ts or not isinstance(ts, dict):
-            return []
-        word_ts = ts.get("word")
-        return word_ts if isinstance(word_ts, list) else []
-
-    def process(self, wav_fn: str) -> Tuple[List[str], List[float]]:
-        outputs = self.model.transcribe(
-            [wav_fn],
-            timestamps=True,
-            batch_size=1,
-            num_workers=0,
-        )
-        output = outputs[0] if outputs else None
-
-        raw_words: List[str] = []
-        raw_timestamps: List[List[float]] = []
-        if output is not None:
-            for w in self._extract_word_segments(output):
-                s, e = float(w.get("start", 0.0)), float(w.get("end", 0.0))
-                word = self._clean_word(str(w.get("word", "")))
-                if word:
-                    raw_words.append(word)
-                    raw_timestamps.append([s, e])
-
-        words, durs = _build_words_with_gaps(raw_words, raw_timestamps, wav_fn)
-
-        f0_path = os.path.splitext(wav_fn)[0] + "_f0.npy"
-        if os.path.exists(f0_path):
-            words, durs = _word_dur_post_process(
-                words, durs, np.load(f0_path)
-            )
-
-        return words, durs
-
-
 class LyricTranscriber:
-    """Transcribe lyrics from singing voice segment
-    """
+    """Run Qwen in its own Transformers environment, once per recording."""
 
-    def __init__(
-        self,
-        zh_model_path: str,
-        en_model_path: str,
-        device: str = "cuda",
-        *,
-        verbose: bool = True,
-    ):
-        """Initialize lyric transcriber.
+    languages = {"Mandarin": "Chinese", "Cantonese": "Cantonese", "English": "English"}
 
-        Args:
-            zh_model_path (str): Path to the local Paraformer model directory.
-            en_model_path (str): Path to the English model file.
-            device (str): Device to use for tensor operations.
-            verbose (bool): Whether to print verbose logs.
-        """
-        self.verbose = verbose
+    def __init__(self, model_dir, device="cuda"):
+        self.model_dir = Path(model_dir).resolve()
         self.device = device
-        self.zh_model_path = zh_model_path
-        self.en_model_path = en_model_path
 
-        if self.verbose:
-            print(
-                "[lyric transcription] init: start:",
-                f"device={device}",
-                f"model_path={zh_model_path}",
+    def process_batch(self, paths, language):
+        if not paths:
+            return []
+        if language not in self.languages:
+            raise ValueError(f"Unsupported language: {language}")
+        root = Path(__file__).resolve().parents[2]
+        executable = root / ".venv-qwen" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        python = Path(os.environ.get("QWEN_ASR_PYTHON", executable))
+        if not python.is_file():
+            raise FileNotFoundError(f"Missing Qwen Python at {python}. See preprocess/README.md")
+        request = {
+            "paths": [str(Path(path).resolve()) for path in paths],
+            "language": self.languages[language],
+            "device": self.device,
+            "model_dir": str(self.model_dir),
+        }
+        worker = Path(__file__).with_name("qwen_worker.py")
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / "timestamps.json"
+            subprocess.run(
+                [str(python), "-I", str(worker), str(output)],
+                input=json.dumps(request).encode(), check=True,
             )
+            results = json.loads(output.read_text(encoding="utf-8"))
 
-        # Always initialize Chinese ASR.
-        self.zh_model = _ASRZhModel(device=device, model_path=zh_model_path)
-
-        # English ASR will be lazily initialized on first English request to avoid long waiting cost when importing NeMo
-        self.en_model = None
-
-        if self.verbose:
-            print("[lyric transcription] init: success")
-
-    def process(self, wav_fn, language: str | None = "Mandarin", *, verbose: bool | None = None):
-        """ Lyric transcriber process
-
-        Args:
-            wav_fn (str): Path to the audio file.
-            language (str | None): Language of the audio. Defaults to "Mandarin". Supports "Mandarin", "Cantonese" and "English".
-            verbose (bool | None): Whether to print verbose logs. Defaults to None.
-        """
-        v = self.verbose if verbose is None else verbose
-        if language not in {"Mandarin", "Cantonese", "English"}:
-            raise ValueError(f"Unsupported language: {language}, should be one of ['Mandarin', 'Cantonese', 'English']")
-        if v:
-            print(f"[lyric transcription] process: start: wav_fn={wav_fn} language={language}")
-            t0 = time.time()
-
-        lang = (language or "auto").lower()
-        if lang in {"english"}:
-            if self.en_model is None:
-                # Lazy-load NeMo model only when English is actually used.
-                if v:
-                    print("[lyric transcription] init English ASR start, please make sure NeMo is installed and wait for a while")
-                self.en_model = _ASREnModel(model_path=self.en_model_path, device=self.device)
-                if v:
-                    print("[lyric transcription] init English ASR success")
-            out = self.en_model.process(wav_fn)
-        else:
-            out = self.zh_model.process(wav_fn)
-
-        if v:
-            words, durs = out
-            n_words = len(words) if isinstance(words, list) else 0
-            dur_sum = float(sum(durs)) if isinstance(durs, list) else 0.0
-            dt = time.time() - t0
-            print(
-                "[lyric transcription] process: done:",
-                f"n_words={n_words}",
-                f"dur_sum={dur_sum:.3f}s",
-                f"time={dt:.3f}s",
+        lyrics = []
+        for path, items in zip(paths, results, strict=True):
+            words, durs = _build_words_with_gaps(
+                [item[0] for item in items], [item[1:] for item in items], path
             )
+            f0_path = Path(path).with_name(Path(path).stem + "_f0.npy")
+            if f0_path.exists():
+                words, durs = _word_dur_post_process(words, durs, np.load(f0_path))
+            lyrics.append((words, durs))
+        return lyrics
 
-        return out
-
-
-if __name__ == "__main__":
-    m = LyricTranscriber(
-        zh_model_path="pretrained_models/SoulX-Singer-Preprocess/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
-        en_model_path="pretrained_models/SoulX-Singer-Preprocess/parakeet-tdt-0.6b-v2/parakeet-tdt-0.6b-v2.nemo",
-        device="cuda"
-    )
-    print(m.process("example/audio/zh_prompt.mp3", language="Mandarin"))
-    print(m.process("example/audio/en_prompt.mp3", language="English"))
+    def process(self, wav_fn, language="Mandarin"):
+        return self.process_batch([wav_fn], language)[0]
