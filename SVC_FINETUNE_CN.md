@@ -119,7 +119,7 @@ python -m cli.finetune_svc --data data/vocals --multi-singer --resume --steps 10
 | `--steps` | 500 | 优化器更新总次数，续训时包含已完成的步数 |
 | `--resume` | 关闭 | 从最新步数或指定的 LoRA 文件继续训练 |
 | `--accumulate` | 4 | 每次更新累计的样本对数 |
-| `--gradient-checkpointing` | 开启 | 用重算换显存，训练结果不变。加 `--no-gradient-checkpointing` 关闭，速度更快但显存占用更高 |
+| `--gradient-checkpointing` | 关闭 | 用重算换显存，训练结果不变，但速度更慢。显存不足时开启 |
 | `--save_every` | 1000 | 保存间隔，结束时也会保存。LoRA 只保留步数最大的 10 个文件 |
 | `--output` | `checkpoints/lora.pt` | 指定权重文件名或已有目录，LoRA 保存时自动加上 `_step步数`，默认自动创建 checkpoints/ |
 | `--device` | 优先 CUDA | 可指定 `cuda:0` 或 `cpu` |
@@ -155,7 +155,7 @@ python -m cli.inference_svc --model_path pretrained_models/SoulX-Singer/model-sv
 | `need at least two usable clips` | 查看报错里的歌手目录，补充有效干声。检查是否有大量静音、声音过轻或不足 2 秒的录音。 |
 | `expected full-length 50 Hz F0` | 检查同名 F0 是否覆盖整段 WAV，长度约等于音频秒数乘 50。 |
 | `invalid audio or no voiced frames` | 检查短片段是否全静音、F0 是否全为零，移走无效文件或重新提取。 |
-| CUDA 显存不足 | 训练已默认开启梯度检查点。先用 `nvidia-smi` 检查其他程序是否占用显存，再尝试较短的预切片，关闭 `--ffn` 或减小 `--rank`。每次前向只处理一对片段，降低梯度累积次数通常无法降低单对峰值显存。 |
+| CUDA 显存不足 | 先用 `nvidia-smi` 检查其他程序是否占用显存，再加 `--gradient-checkpointing`。仍不足时尝试较短的预切片，关闭 `--ffn` 或减小 `--rank`。每次前向只处理一对片段，降低梯度累积次数通常无法降低单对峰值显存。 |
 | 系统内存不足 | 预处理时缩小输入数据集，检查目录中是否包含重复音频。 |
 | `Expected a SoulX SVC LoRA checkpoint` | 检查 `--lora` 指向适配器，`--model_path` 指向对应的完整底模。 |
 

@@ -188,6 +188,10 @@ def train(model, groups, args, checkpoint=None):
                 raise FloatingPointError(f"Non-finite loss at step {step}")
             loss.backward()
             total += loss.item()
+            del loss
+            if args.device.startswith("cuda"):
+                # Clip lengths vary, so cached blocks fragment and reserved VRAM keeps growing.
+                torch.cuda.empty_cache()
         torch.nn.utils.clip_grad_norm_(params, 1., error_if_nonfinite=True)
         optimizer.step()
         progress.set_postfix(loss=total)
@@ -240,8 +244,8 @@ def main():
     parser.add_argument("--save_every", type=int, default=1000)
     parser.add_argument("--accumulate", type=int, default=4)
     parser.add_argument("--lr", type=float)
-    parser.add_argument("--gradient-checkpointing", action=argparse.BooleanOptionalAction, default=True,
-                        help="Recompute activations to save VRAM at the cost of speed (default: on)")
+    parser.add_argument("--gradient-checkpointing", action=argparse.BooleanOptionalAction, default=False,
+                        help="Recompute activations to save VRAM at the cost of speed (default: off)")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     lora = args.layers is None
