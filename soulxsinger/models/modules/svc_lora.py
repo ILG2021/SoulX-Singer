@@ -46,6 +46,18 @@ def adapter_state(model, include_ffn):
 
 
 @torch.no_grad()
+def load_adapter(model, state, include_ffn):
+    """Restore weights into attached adapters to continue training."""
+    current = adapter_state(model, include_ffn)
+    if current.keys() != state.keys():
+        raise ValueError("Adapter layers do not match SVC model")
+    for key, weight in current.items():
+        if weight.shape != state[key].shape:
+            raise ValueError(f"Incompatible LoRA shape at {key}")
+        weight.copy_(state[key])
+
+
+@torch.no_grad()
 def merge_adapter(model, path):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     if checkpoint.get("format") != "svc-lora-v1":

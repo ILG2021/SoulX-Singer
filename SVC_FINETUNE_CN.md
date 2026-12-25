@@ -77,7 +77,7 @@ python -m cli.finetune_svc --data data/smoke --multi-singer --prepare-only
 python -m cli.finetune_svc --data data/smoke --multi-singer --steps 1 --accumulate 1 --output checkpoints/smoke.pt
 ```
 
-正式训练示例使用默认的 500 次更新，保存到 `checkpoints/lora.pt`。
+正式训练示例使用默认的 500 次更新，每 1000 步及训练结束时保存，文件名带步数，例如 `checkpoints/lora_step500.pt`。
 
 ```powershell
 python -m cli.finetune_svc --data data/vocals --multi-singer --rank 16 --alpha 32 --lr 1e-4 --steps 500 --accumulate 4
@@ -92,6 +92,18 @@ python -m cli.finetune_svc --data data/vocals/singer_A --prepare-only
 python -m cli.finetune_svc --data data/vocals/singer_A --output checkpoints/singer_A.pt
 ```
 
+### 断点续训
+
+`--resume` 从 `--output` 对应的最新步数继续，数据、`--multi-singer` 和底模应与原训练一致。`--steps` 是包含已完成部分的总步数。
+
+```powershell
+python -m cli.finetune_svc --data data/vocals --multi-singer --resume --steps 1000 --output checkpoints/lora.pt
+```
+
+也可指定文件，例如 `--resume checkpoints/lora_step500.pt`。rank、alpha、FFN 开关自动取自检查点，学习率默认沿用，可用 `--lr` 修改。旧版权重没有优化器状态，仍可续训，但优化器会重新开始累积。
+
+若输出目录里已有同名且步数更高的文件，程序会报错退出，避免混入或误删另一次训练的权重。请改用另一个 `--output`。
+
 ### 参数与保存
 
 | 参数 | 默认值 | 作用 |
@@ -104,23 +116,25 @@ python -m cli.finetune_svc --data data/vocals/singer_A --output checkpoints/sing
 | `--alpha` | 2 × rank | 实际缩放系数为 alpha / rank |
 | `--ffn` | 关闭 | 额外训练 FFN 的 gate、up、down 投影 |
 | `--lr` | 1e-4 | LoRA 的 AdamW 学习率 |
-| `--steps` | 500 | 优化器更新次数 |
+| `--steps` | 500 | 优化器更新总次数，续训时包含已完成的步数 |
+| `--resume` | 关闭 | 从最新步数或指定的 LoRA 文件继续训练 |
 | `--accumulate` | 4 | 每次更新累计的样本对数 |
-| `--save_every` | 100 | 保存间隔，结束时也会保存 |
-| `--output` | `checkpoints/lora.pt` | 指定权重文件或已有目录，默认自动创建 checkpoints/ |
+| `--gradient-checkpointing` | 开启 | 用重算换显存，训练结果不变。加 `--no-gradient-checkpointing` 关闭，速度更快但显存占用更高 |
+| `--save_every` | 1000 | 保存间隔，结束时也会保存。LoRA 只保留步数最大的 10 个文件 |
+| `--output` | `checkpoints/lora.pt` | 指定权重文件名或已有目录，LoRA 保存时自动加上 `_step步数`，默认自动创建 checkpoints/ |
 | `--device` | 优先 CUDA | 可指定 `cuda:0` 或 `cpu` |
 | `--seed` | 42 | Python 和 PyTorch 随机种子 |
 
-训练权重路径不能与底模或特征缓存相同，也不能以 .wav 或 .npy 结尾。每次保存会替换同一路径的旧权重。比较不同实验时分别指定 `--output`。适配器包含 LoRA 参数、秩、缩放配置、FFN 开关及步数。当前训练入口不支持从 LoRA 恢复训练，也不保存优化器状态。请记录训练使用的底模版本。
+训练权重路径不能与底模或特征缓存相同，也不能以 .wav 或 .npy 结尾。比较不同实验时分别指定 `--output`。每个文件包含 LoRA 参数、秩、缩放配置、FFN 开关、步数、优化器状态和随机数状态，可直接用于推理。默认间隔下 10 个文件覆盖最近约 1 万步。训练中断会丢失上次保存之后的进度，短训练可调小 `--save_every`。想长期保留的权重请复制并改名，例如 `lora_best.pt`。请记录训练使用的底模版本。
 
-兼容模式下，指定 `--layers 2` 会更新最后两个 DiT 块、最终归一化层和 Mel 输出头。该模式与 `--rank`、`--alpha`、`--ffn` 互斥，默认学习率为 1e-5，输出完整权重 `checkpoints/finetuned.pt`。命令行推理通过 `--model_path` 加载完整权重。
+兼容模式下，指定 `--layers 2` 会更新最后两个 DiT 块、最终归一化层和 Mel 输出头。该模式与 `--rank`、`--alpha`、`--ffn` 互斥，默认学习率为 1e-5，输出完整权重 `checkpoints/finetuned.pt`，每次保存覆盖同一文件，不支持 `--resume`。命令行推理通过 `--model_path` 加载完整权重。
 
 ## 4. 加载 LoRA 和试听
 
 使用默认底模时启动 WebUI，打开 [本地页面](http://localhost:7861)。
 
 ```powershell
-python webui_svc.py --lora checkpoints/lora.pt
+python webui_svc.py --lora checkpoints/lora_step500.pt
 ```
 
 在 Prompt 中上传想要的歌手音色，在 Target 中上传待转换的演唱。更换歌手时替换 Prompt 即可。WebUI 最多读取前 30 秒参考音频和前 600 秒目标音频。CUDA 推理可追加 `--fp16`。
@@ -128,10 +142,10 @@ python webui_svc.py --lora checkpoints/lora.pt
 使用自定义底模时，通过命令行指定训练时的同一份底模。以下示例要求提前准备两段试听 WAV 和对应的 50 Hz F0 文件。
 
 ```powershell
-python -m cli.inference_svc --model_path pretrained_models/SoulX-Singer/model-svc.pt --lora checkpoints/lora.pt --prompt_wav_path data/listen/prompt.wav --prompt_f0_path data/listen/prompt_f0.npy --target_wav_path data/listen/target.wav --target_f0_path data/listen/target_f0.npy --save_dir outputs/listen/lora
+python -m cli.inference_svc --model_path pretrained_models/SoulX-Singer/model-svc.pt --lora checkpoints/lora_step500.pt --prompt_wav_path data/listen/prompt.wav --prompt_f0_path data/listen/prompt_f0.npy --target_wav_path data/listen/target.wav --target_f0_path data/listen/target_f0.npy --save_dir outputs/listen/lora
 ```
 
-结果保存在 `outputs/listen/lora/generated.wav`。推理时 LoRA 在内存中合并，底模文件保持原样。对照试听时去掉 `--lora checkpoints/lora.pt`，将保存目录改为 `outputs/listen/base`。固定参考音频、目标歌曲、移调和推理参数，逐位比较音色相似度、咬字、高音稳定性及换气处的杂音。
+结果保存在 `outputs/listen/lora/generated.wav`。推理时 LoRA 在内存中合并，底模文件保持原样。对照试听时去掉 `--lora checkpoints/lora_step500.pt`，将保存目录改为 `outputs/listen/base`。固定参考音频、目标歌曲、移调和推理参数，逐位比较音色相似度、咬字、高音稳定性及换气处的杂音。
 
 ## 5. 常见问题
 
@@ -141,7 +155,7 @@ python -m cli.inference_svc --model_path pretrained_models/SoulX-Singer/model-sv
 | `need at least two usable clips` | 查看报错里的歌手目录，补充有效干声。检查是否有大量静音、声音过轻或不足 2 秒的录音。 |
 | `expected full-length 50 Hz F0` | 检查同名 F0 是否覆盖整段 WAV，长度约等于音频秒数乘 50。 |
 | `invalid audio or no voiced frames` | 检查短片段是否全静音、F0 是否全为零，移走无效文件或重新提取。 |
-| CUDA 显存不足 | 先用较短的预切片，关闭 `--ffn` 或减小 `--rank`。每次前向只处理一对片段，降低梯度累积次数通常无法降低单对峰值显存。 |
+| CUDA 显存不足 | 训练已默认开启梯度检查点。先用 `nvidia-smi` 检查其他程序是否占用显存，再尝试较短的预切片，关闭 `--ffn` 或减小 `--rank`。每次前向只处理一对片段，降低梯度累积次数通常无法降低单对峰值显存。 |
 | 系统内存不足 | 预处理时缩小输入数据集，检查目录中是否包含重复音频。 |
 | `Expected a SoulX SVC LoRA checkpoint` | 检查 `--lora` 指向适配器，`--model_path` 指向对应的完整底模。 |
 

@@ -174,7 +174,7 @@ singer. The shared adapter uses prompt audio to select the voice at inference.
 ```bash
 python -m cli.finetune_svc --data data/singer --prepare-only
 python -m cli.finetune_svc --data data/singer --steps 500 --rank 16 --alpha 32 --lr 1e-4 --accumulate 4
-python webui_svc.py --lora checkpoints/lora.pt
+python webui_svc.py --lora checkpoints/lora_step500.pt
 ```
 
 This experimental adaptation uses the short-segment strategy in
@@ -184,9 +184,10 @@ default. The decoder applies its configured CFG dropout. LoRA freezes the
 base weights and trains low-rank updates to Q, K, V and output projections
 in every DiT block. Add `--ffn` to include gate, up and down projections.
 
-Every 100 updates and at completion the latest adapter replaces
-`checkpoints/lora.pt`. Choose a separate `--output` for each training run.
-Pass `--lora checkpoints/lora.pt` to the WebUI or CLI inference command.
+Every 1000 updates and at completion the adapter is saved with its step,
+for example `checkpoints/lora_step500.pt`. The 10 highest steps are kept.
+Add `--resume` and a higher total `--steps` to continue training. Choose a separate `--output` for each training run.
+Pass `--lora checkpoints/lora_step500.pt` to the WebUI or CLI inference command.
 The loader merges it in memory before FP16 conversion. Use the same base
 checkpoint as training (CLI `--model_path`, WebUI uses `model-svc.pt`).
 

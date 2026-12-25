@@ -1,6 +1,7 @@
 from transformers import LlamaConfig, LlamaModel
 import torch
 import torch.nn as nn
+from torch.utils.checkpoint import checkpoint
 from typing import List, Optional, Tuple, Union
 import math
 
@@ -309,9 +310,10 @@ class DiffLlama(LlamaModel):
 
         hidden_states = inputs_embeds
 
-        if self.gradient_checkpointing and self.training:
-            if use_cache:
-                use_cache = False
+        # Fine-tuning keeps the model in eval mode, so check grad mode instead of self.training.
+        use_checkpoint = self.gradient_checkpointing and torch.is_grad_enabled()
+        if use_checkpoint:
+            use_cache = False
 
         # decoder layers
         all_hidden_states = () if output_hidden_states else None
@@ -328,22 +330,16 @@ class DiffLlama(LlamaModel):
                 past_key_values[idx] if past_key_values is not None else None
             )
 
-            if self.gradient_checkpointing and self.training:
-                raise NotImplementedError
-
-                def create_custom_forward(module):
-                    def custom_forward(*inputs):
-                        # None for past_key_value
-                        return module(*inputs, output_attentions, None)
-
-                    return custom_forward
-
-                layer_outputs = torch.utils.checkpoint.checkpoint(
-                    create_custom_forward(decoder_layer),
+            if use_checkpoint:
+                layer_outputs = checkpoint(
+                    decoder_layer,
                     hidden_states,
-                    attention_mask,
-                    position_ids,
-                    None,
+                    attention_mask=attention_mask,
+                    position_ids=position_ids,
+                    output_attentions=output_attentions,
+                    use_cache=False,
+                    cond_embedding=diffusion_step,
+                    use_reentrant=False,
                 )
             else:
                 layer_outputs = decoder_layer(
