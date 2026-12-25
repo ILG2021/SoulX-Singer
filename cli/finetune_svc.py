@@ -175,6 +175,9 @@ def train(model, groups, args, checkpoint=None):
         start = checkpoint["step"]
     progress = tqdm(range(start + 1, args.steps + 1), desc="Fine-tuning",
                     initial=start, total=args.steps)
+    cache_limit = None
+    if args.device.startswith("cuda"):
+        cache_limit = 0.6 * torch.cuda.get_device_properties(args.device).total_memory
     for step in progress:
         optimizer.zero_grad(set_to_none=True)
         total = 0.
@@ -189,8 +192,8 @@ def train(model, groups, args, checkpoint=None):
             loss.backward()
             total += loss.item()
             del loss
-            if args.device.startswith("cuda"):
-                # Clip lengths vary, so cached blocks fragment and reserved VRAM keeps growing.
+            # Clip lengths vary, so cached blocks fragment and reserved VRAM keeps growing.
+            if cache_limit and torch.cuda.memory_reserved(args.device) > cache_limit:
                 torch.cuda.empty_cache()
         torch.nn.utils.clip_grad_norm_(params, 1., error_if_nonfinite=True)
         optimizer.step()
