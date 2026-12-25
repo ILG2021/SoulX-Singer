@@ -19,6 +19,7 @@ from soulxsinger.utils.file_utils import load_config
 
 
 MAX_CHECKPOINTS = 10
+FREE_VRAM = 2 * 1024 ** 3
 
 
 def vocal_clips(files, audio):
@@ -154,6 +155,23 @@ def save_atomic(checkpoint, output):
         temp.unlink(missing_ok=True)
 
 
+def limit_vram(device):
+    """Keep 2 GB free. PyTorch releases its cache and retries when it reaches the limit.
+
+    Clip lengths vary, so cached blocks fragment and reserved VRAM would otherwise keep growing.
+    """
+    index = torch.device(device).index
+    device = torch.cuda.current_device() if index is None else index
+    torch.cuda.empty_cache()
+    free, total = torch.cuda.mem_get_info(device)
+    if free <= FREE_VRAM:
+        print(f"Warning: only {free / 1024 ** 3:.1f} GB VRAM free, running without a limit")
+        return
+    limit = torch.cuda.memory_reserved(device) + free - FREE_VRAM
+    torch.cuda.set_per_process_memory_fraction(limit / total, device)
+    print(f"VRAM limit: {limit / 1024 ** 3:.1f} of {total / 1024 ** 3:.1f} GB")
+
+
 def train(model, groups, args, checkpoint=None):
     dit = model.cfm_decoder.model.diff_estimator
     model.eval().requires_grad_(False)
@@ -175,9 +193,8 @@ def train(model, groups, args, checkpoint=None):
         start = checkpoint["step"]
     progress = tqdm(range(start + 1, args.steps + 1), desc="Fine-tuning",
                     initial=start, total=args.steps)
-    cache_limit = None
     if args.device.startswith("cuda"):
-        cache_limit = 0.6 * torch.cuda.get_device_properties(args.device).total_memory
+        limit_vram(args.device)
     for step in progress:
         optimizer.zero_grad(set_to_none=True)
         total = 0.
@@ -191,10 +208,6 @@ def train(model, groups, args, checkpoint=None):
                 raise FloatingPointError(f"Non-finite loss at step {step}")
             loss.backward()
             total += loss.item()
-            del loss
-            # Clip lengths vary, so cached blocks fragment and reserved VRAM keeps growing.
-            if cache_limit and torch.cuda.memory_reserved(args.device) > cache_limit:
-                torch.cuda.empty_cache()
         torch.nn.utils.clip_grad_norm_(params, 1., error_if_nonfinite=True)
         optimizer.step()
         progress.set_postfix(loss=total)
