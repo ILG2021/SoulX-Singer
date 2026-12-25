@@ -234,7 +234,7 @@ def main():
     parser.add_argument("--output", type=Path, help="Checkpoint file or existing directory (default: checkpoints/). "
                         "LoRA files are saved as NAME_stepN.pt")
     parser.add_argument("--resume", nargs="?", const="latest", metavar="PATH",
-                        help="Continue from a LoRA checkpoint (default: latest step of --output)")
+                        help="Continue from this LoRA checkpoint. The latest step of --output is used automatically")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--layers", type=int, help="Use legacy last-N-block tuning instead of LoRA")
     parser.add_argument("--rank", type=int)
@@ -256,6 +256,8 @@ def main():
     if args.output is None or args.output == Path("checkpoints") or args.output.is_dir():
         directory = args.output or Path("checkpoints")
         args.output = directory / ("lora.pt" if lora else "finetuned.pt")
+    if lora and not args.prepare_only and not args.resume and step_checkpoints(args.output):
+        args.resume = "latest"
     checkpoint = load_resume(parser, args) if args.resume else None
     if args.rank is None:
         args.rank = 16
@@ -297,12 +299,12 @@ def main():
     if lora:
         start = checkpoint["step"] if checkpoint else 0
         if start >= args.steps:
-            parser.error(f"Checkpoint is already at step {start}. Set --steps above it")
+            parser.error(f"Checkpoint is already at step {start}. Set --steps above it, or choose another --output to start over")
         # Pruning keeps the highest steps, so leftovers from another run must not mix in.
         newer = [path.name for step, path in step_checkpoints(output).items() if step > start]
         if newer:
             parser.error(f"{output.parent} already has checkpoints beyond step {start}, such as "
-                         f"{newer[0]}. Use --resume for the latest, or another --output")
+                         f"{newer[0]}. Omit --resume to continue from the latest, or choose another --output")
     if not cache.is_file():
         parser.error(f"Missing {cache}. Run with --prepare-only first.")
     data = torch.load(cache, map_location="cpu", weights_only=True, mmap=True)

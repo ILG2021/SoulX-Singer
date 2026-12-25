@@ -186,7 +186,8 @@ in every DiT block. Add `--ffn` to include gate, up and down projections.
 
 Every 1000 updates and at completion the adapter is saved with its step,
 for example `checkpoints/lora_step500.pt`. The 10 highest steps are kept.
-Add `--resume` and a higher total `--steps` to continue training. Choose a separate `--output` for each training run.
+Rerunning with the same `--output` and a higher total `--steps` continues
+from the latest step. Choose a separate `--output` for each training run.
 Pass `--lora checkpoints/lora_step500.pt` to the WebUI or CLI inference command.
 The loader merges it in memory before FP16 conversion. Use the same base
 checkpoint as training (CLI `--model_path`, WebUI uses `model-svc.pt`).

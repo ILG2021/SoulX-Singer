@@ -94,15 +94,15 @@ python -m cli.finetune_svc --data data/vocals/singer_A --output checkpoints/sing
 
 ### 断点续训
 
-`--resume` 从 `--output` 对应的最新步数继续，数据、`--multi-singer` 和底模应与原训练一致。`--steps` 是包含已完成部分的总步数。
+再次运行训练命令时，若 `--output` 已有带步数的权重，程序会自动从最新一步继续。数据、`--multi-singer` 和底模应与原训练一致。`--steps` 是包含已完成部分的总步数。
 
 ```powershell
-python -m cli.finetune_svc --data data/vocals --multi-singer --resume --steps 1000 --output checkpoints/lora.pt
+python -m cli.finetune_svc --data data/vocals --multi-singer --steps 1000 --output checkpoints/lora.pt
 ```
 
-也可指定文件，例如 `--resume checkpoints/lora_step500.pt`。rank、alpha、FFN 开关自动取自检查点，学习率默认沿用，可用 `--lr` 修改。旧版权重没有优化器状态，仍可续训，但优化器会重新开始累积。
+想从头训练，或换了歌手和数据，请改用另一个 `--output`。也可指定文件，例如 `--resume checkpoints/lora_step500.pt`。rank、alpha、FFN 开关自动取自检查点，学习率默认沿用，可用 `--lr` 修改。旧版权重没有优化器状态，仍可续训，但优化器会重新开始累积。
 
-若输出目录里已有同名且步数更高的文件，程序会报错退出，避免混入或误删另一次训练的权重。请改用另一个 `--output`。
+用 `--resume` 指定较早的文件时，若 `--output` 已有步数更高的权重，程序会报错退出，避免混入或误删另一次训练的权重。请改用另一个 `--output`。
 
 ### 参数与保存
 
@@ -117,7 +117,7 @@ python -m cli.finetune_svc --data data/vocals --multi-singer --resume --steps 10
 | `--ffn` | 关闭 | 额外训练 FFN 的 gate、up、down 投影 |
 | `--lr` | 1e-4 | LoRA 的 AdamW 学习率 |
 | `--steps` | 500 | 优化器更新总次数，续训时包含已完成的步数 |
-| `--resume` | 关闭 | 从最新步数或指定的 LoRA 文件继续训练 |
+| `--resume` | 自动 | 默认从 `--output` 的最新步数继续，没有则从头训练。可指定其他 LoRA 文件 |
 | `--accumulate` | 4 | 每次更新累计的样本对数 |
 | `--gradient-checkpointing` | 关闭 | 用重算换显存，训练结果不变，但速度更慢。显存不足时开启 |
 | `--save_every` | 1000 | 保存间隔，结束时也会保存。LoRA 只保留步数最大的 10 个文件 |
